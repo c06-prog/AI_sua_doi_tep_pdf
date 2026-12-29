@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScanText Studio — Quét &amp; Chỉnh sửa chữ giữ nguyên định dạng gốc</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">🔍</span>
+      <div>
+        <h1>ScanText Studio</h1>
+        <p>Quét mặt chữ, nhận diện màu sắc · cỡ chữ · độ nghiêng &amp; sửa như bản gốc</p>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <label class="btn btn-primary" for="fileInput">
+        <span>📄 Tải PDF / Ảnh</span>
+        <input type="file" id="fileInput" accept=".pdf,image/*" hidden />
+      </label>
+
+      <button id="btnScanPage" class="btn btn-accent" disabled>
+        ✨ Quét chữ trang này
+      </button>
+
+      <button id="btnAddBox" class="btn btn-outline" disabled title="Kéo chuột trên ảnh để chọn vùng chữ thủ công">
+        ➕ Khoanh vùng thủ công
+      </button>
+
+      <label class="toggle-chip">
+        <input type="checkbox" id="chkShowBoxes" checked />
+        <span>Hiện khung chữ</span>
+      </label>
+
+      <div class="divider"></div>
+
+      <button id="btnDownloadPng" class="btn btn-outline" disabled>⬇ Tải ảnh PNG</button>
+      <button id="btnExportPdf" class="btn btn-success" disabled>📑 Xuất PDF</button>
+    </div>
+  </header>
+
+  <div id="statusBar" class="status-bar hidden">
+    <div class="status-spinner"></div>
+    <span id="statusText">Đang xử lý...</span>
+    <div class="progress-wrap">
+      <div id="progressBar" class="progress-fill" style="width: 0%"></div>
+    </div>
+  </div>
+
+  <main class="workspace">
+    <!-- Left Sidebar: Pages -->
+    <aside class="sidebar-left">
+      <div class="panel-header">
+        <span>Trang tài liệu</span>
+        <span id="pageCountBadge" class="badge">0</span>
+      </div>
+      <div class="page-actions-bar">
+        <label class="mini-page-btn" for="addPageInput" title="Thêm ảnh hoặc PDF thành trang mới">
+          <span>➕ Thêm</span>
+          <input type="file" id="addPageInput" accept=".pdf,image/*" multiple hidden />
+        </label>
+        <button id="btnPastePage" class="mini-page-btn" type="button" title="Dán ảnh từ Clipboard (Ctrl+V)">📋 Dán ảnh</button>
+      </div>
+      <div id="pageList" class="page-list">
+        <div class="empty-hint">Chưa có tài liệu nào.<br/>Tải PDF/Ảnh hoặc nhấn <b>Ctrl+V</b> để dán ảnh.</div>
+      </div>
+    </aside>
+
+    <!-- Center: Interactive Canvas -->
+    <section class="canvas-stage">
+      <div class="stage-controls">
+        <button id="btnZoomOut" class="icon-btn" title="Thu nhỏ">➖</button>
+        <span id="zoomLabel">100%</span>
+        <button id="btnZoomIn" class="icon-btn" title="Phóng to">➕</button>
+        <button id="btnZoomFit" class="icon-btn" title="Vừa khung">⤢ Vừa khung</button>
+      </div>
+
+      <div id="canvasScroll" class="canvas-scroll">
+        <div id="emptyDropzone" class="dropzone">
+          <div class="dropzone-inner">
+            <div class="drop-icon">📑</div>
+            <h2>Kéo thả file PDF hoặc Ảnh scan vào đây</h2>
+            <p>Công cụ sẽ tách trang, quét OCR tiếng Việt, phân tích màu sắc, kích cỡ, độ đậm, độ nghiêng và giúp bạn chỉnh sửa mượt mà như bản gốc.</p>
+            <label class="btn btn-primary" for="fileInput">Chọn tệp từ máy tính</label>
+          </div>
+        </div>
+
+        <div id="canvasWrapper" class="canvas-wrapper hidden">
+          <canvas id="mainCanvas"></canvas>
+          <canvas id="overlayCanvas"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Sidebar: AI Assistant & Style Inspector -->
+    <aside class="sidebar-right">
+      <div class="panel-header">
+        <span>Thuộc tính &amp; AI Sửa nhanh</span>
+        <span id="editedCountBadge" class="badge badge-warn">0 đã sửa</span>
+      </div>
+
+      <div class="ai-box">
+        <div class="ai-box-title">🤖 Trợ lý AI Tìm &amp; Sửa tự động</div>
+        <div class="ai-input-row">
+          <input type="text" id="txtAiCommand" placeholder="VD: Tìm 'MÁY KHOAN CỌC' sửa thành 'MÁY ÉP CỌC' in đậm viết hoa" disabled />
+          <button id="btnAiRun" class="btn btn-accent btn-sm" type="button" disabled>⚡ Chạy</button>
+        </div>
+        <div class="ai-hints">
+          Gợi ý: <i>"Đổi 14/01/2026 thành 20/02/2026"</i> · <i>"Sửa Khoan cọc thành Ép cọc in đậm viết hoa màu đỏ"</i>
+        </div>
+        <div id="aiResultInfo" class="ai-result-info hidden"></div>
+      </div>
+
+      <div id="noSelectionState" class="empty-hint">
+        Gõ lệnh vào <b>Trợ lý AI</b> ở trên để tự tìm &amp; sửa, hoặc nhấn <b>"Quét chữ trang này"</b> rồi bôi chọn trực tiếp trên ảnh.
+      </div>
+
+      <div id="inspectorForm" class="inspector-form hidden">
+        <div class="field-group">
+          <div class="label-with-actions">
+            <label>Nội dung văn bản</label>
+            <div class="mini-btn-group">
+              <button id="btnCaseUpper" class="mini-btn" type="button" title="VIẾT HOA TOÀN BỘ">AA</button>
+              <button id="btnCaseTitle" class="mini-btn" type="button" title="Viết Hoa Đầu Từ">Aa</button>
+              <button id="btnCaseLower" class="mini-btn" type="button" title="viết thường">aa</button>
+            </div>
+          </div>
+          <textarea id="txtContent" rows="3" placeholder="Nhập nội dung mới..."></textarea>
+          <div class="orig-preview">Gốc: <span id="lblOriginalText"></span></div>
+        </div>
+
+        <div class="detected-banner">
+          <span>🎯 Thông số nhận diện tự động từ ảnh gốc</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="field-group">
+            <label>Màu chữ</label>
+            <div class="color-row">
+              <input type="color" id="inpColor" value="#111111" />
+              <input type="text" id="inpColorHex" value="#111111" maxlength="7" />
+              <button id="btnEyedropper" class="icon-btn-box" type="button" title="Hút màu trực tiếp từ ảnh gốc">🧪</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label>Cỡ chữ cả dòng (px)</label>
+            <div class="size-row">
+              <button id="btnSizeDown" class="icon-btn-box" type="button" title="Giảm cỡ chữ (-1px)">A-</button>
+              <input type="number" id="inpFontSize" min="6" max="200" step="1" />
+              <button id="btnSizeUp" class="icon-btn-box" type="button" title="Tăng cỡ chữ (+1px)">A+</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label>Phông chữ</label>
+          <select id="selFontFamily">
+            <option value="Times New Roman">Times New Roman (Có chân - Văn bản)</option>
+            <option value="Arial">Arial (Không chân - Phổ thông)</option>
+            <option value="Tahoma">Tahoma (Không chân - Gọn)</option>
+            <option value="Verdana">Verdana (Không chân - Rộng)</option>
+            <option value="Calibri">Calibri (Văn phòng hiện đại)</option>
+            <option value="Segoe UI">Segoe UI</option>
+            <option value="Georgia">Georgia (Có chân)</option>
+            <option value="Courier New">Courier New (Đơn cách)</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label>Kiểu chữ &amp; Độ nghiêng mặt chữ</label>
+          <div class="style-toggles">
+            <button id="btnBold" class="toggle-btn" type="button"><b>B</b> Đậm</button>
+            <button id="btnItalic" class="toggle-btn" type="button"><i>I</i> Nghiêng</button>
+          </div>
+          <div class="slider-row">
+            <span>Độ nghiêng: <b id="lblItalicAngle">0°</b></span>
+            <input type="range" id="rngItalicAngle" min="-22" max="22" step="0.5" value="0" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field-group">
+            <label>Xoay dòng: <b id="lblRotation">0°</b></label>
+            <input type="range" id="rngRotation" min="-15" max="15" step="0.2" value="0" />
+          </div>
+          <div class="field-group">
+            <label>Giãn chữ: <b id="lblLetterSpacing">0px</b></label>
+            <input type="range" id="rngLetterSpacing" min="-3" max="10" step="0.2" value="0" />
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label>Khớp chất lượng bản scan</label>
+          <div class="slider-row">
+            <span>Độ nhòe viền: <b id="lblBlur">0.3px</b></span>
+            <input type="range" id="rngBlur" min="0" max="1.5" step="0.1" value="0.3" />
+          </div>
+          <div class="slider-row">
+            <span>Độ đậm mực: <b id="lblOpacity">95%</b></span>
+            <input type="range" id="rngOpacity" min="0.5" max="1" step="0.02" value="0.95" />
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label>Căn lề &amp; Tự khớp khung</label>
+          <div class="align-row">
+            <button id="btnAlignLeft" class="toggle-btn" type="button" title="Căn trái">⬅ Trái</button>
+            <button id="btnAlignCenter" class="toggle-btn" type="button" title="Căn giữa">⬌ Giữa</button>
+            <button id="btnAlignRight" class="toggle-btn" type="button" title="Căn phải">➡ Phải</button>
+          </div>
+          <label class="toggle-chip compact">
+            <input type="checkbox" id="chkAutoFit" />
+            <span>Tự co cỡ chữ cho vừa khung (tên dài)</span>
+          </label>
+          <div class="drag-tip">💡 Mẹo trên ảnh: Kéo thân khung để trượt trái/phải · Kéo cạnh trái/phải để nới khung · Kéo chấm góc để chỉnh cỡ chữ cả dòng.</div>
+        </div>
+
+        <div class="field-group">
+          <label>Tinh chỉnh vị trí (px)</label>
+          <div class="grid-2">
+            <div class="nudge-box">
+              <span>X:</span>
+              <input type="number" id="inpOffsetX" value="0" step="1" />
+            </div>
+            <div class="nudge-box">
+              <span>Y:</span>
+              <input type="number" id="inpOffsetY" value="0" step="1" />
+            </div>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button id="btnRevertBox" class="btn btn-danger-outline" type="button">↺ Khôi phục gốc</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
